@@ -34,6 +34,8 @@ android {
     buildFeatures {
         compose = true
     }
+
+    androidResources { noCompress += "tflite" }   // model must be stored uncompressed in the APK
 }
 
 dependencies {
@@ -53,6 +55,7 @@ dependencies {
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.mlkit.`object`.detection)
+    implementation(libs.mediapipe.tasks.vision)   // includes the TensorFlow Lite runtime
 
     testImplementation(libs.junit)
     androidTestImplementation(platform(libs.androidx.compose.bom))

@@ -2,6 +2,7 @@ package dev.pratik.safeview.camera
 
 import android.content.Context
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
 import androidx.camera.core.SurfaceRequest
 import androidx.camera.core.resolutionselector.AspectRatioStrategy
@@ -13,17 +14,14 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.util.concurrent.Executors
 
-/**
- * Owns the CameraX use cases. Plain class, no Android UI types, no DI.
- * Step 2 adds an ImageAnalysis use case here for TensorFlow Lite.
- */
-class CameraController {
+class CameraController(analyzer: ImageAnalysis.Analyzer) {
 
     private val _surfaceRequest = MutableStateFlow<SurfaceRequest?>(null)
     val surfaceRequest: StateFlow<SurfaceRequest?> = _surfaceRequest.asStateFlow()
 
-    // 4:3 for both Preview and (later) Analysis, so detection boxes map 1:1 onto the preview.
+    // Same 4:3 ratio for Preview and Analysis → boxes map cleanly onto the preview (Step 3).
     private val resolutionSelector = ResolutionSelector.Builder()
         .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
         .build()
@@ -33,20 +31,33 @@ class CameraController {
         .build()
         .apply { setSurfaceProvider { _surfaceRequest.value = it } }
 
-    /**
-     * Binds the camera and suspends until cancelled. Leaving composition cancels it → camera unbinds.
-     * Takes the *application* Context, and never stores the LifecycleOwner → no leaks.
-     */
+    private val analysisExecutor = Executors.newSingleThreadExecutor()
+
+    private val imageAnalysis = ImageAnalysis.Builder()
+        .setResolutionSelector(resolutionSelector)
+        .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST) // stale frames are useless for safety
+        .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888) // cheap toBitmap()
+        .build()
+        .apply { setAnalyzer(analysisExecutor, analyzer) }
+
     suspend fun bind(appContext: Context, lifecycleOwner: LifecycleOwner, displayRotation: Int) {
         preview.targetRotation = displayRotation
+        imageAnalysis.targetRotation = displayRotation
 
         val provider = ProcessCameraProvider.awaitInstance(appContext)
         provider.unbindAll()
-        provider.bindToLifecycle(lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA, preview)
+        provider.bindToLifecycle(lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA, preview, imageAnalysis)
         try {
             awaitCancellation()
         } finally {
             provider.unbindAll()
         }
+    }
+
+    /** Stops analysis. [onDrained] runs on the analysis thread *after* any in-flight analyze() finishes. */
+    fun close(onDrained: () -> Unit = {}) {
+        imageAnalysis.clearAnalyzer()
+        analysisExecutor.execute(onDrained)
+        analysisExecutor.shutdown()
     }
 }
