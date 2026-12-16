@@ -54,6 +54,7 @@ dependencies {
     implementation(libs.androidx.camera.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.androidx.media3.effect)
     implementation(libs.mlkit.`object`.detection)
     implementation(libs.mediapipe.tasks.vision)   // includes the TensorFlow Lite runtime
 

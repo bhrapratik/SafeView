@@ -16,9 +16,10 @@ data class DetectionFrame(
     val objects: List<Detection>,
     val imageWidth: Int,     // upright
     val imageHeight: Int,
-    val latencyMs: Long      // frame captured → result ready
+    val latencyMs: Long,      // frame captured → result ready
+    val timestampMs: Long        // NEW: frame capture time (uptimeMillis)
 ) {
     companion object {
-        val Empty = DetectionFrame(emptyList(), 0, 0, 0)
+        val Empty = DetectionFrame(emptyList(), 0, 0, 0,0)
     }
 }

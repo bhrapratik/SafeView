@@ -62,7 +62,8 @@ class TfLiteObjectAnalyzer(
                 objects = objects,
                 imageWidth = input.width,
                 imageHeight = input.height,
-                latencyMs = SystemClock.uptimeMillis() - result.timestampMs()
+                latencyMs = SystemClock.uptimeMillis() - result.timestampMs(),
+                timestampMs = result.timestampMs()
             )
         )
     }

@@ -19,12 +19,17 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.media3.effect.Crop
+import dev.pratik.safeview.ui.overlay.DetectionOverlay
+import androidx.compose.ui.layout.ContentScale
+
 
 @Composable
 fun CameraScreen(viewModel: CameraViewModel = viewModel()) {
     val surfaceRequest by viewModel.surfaceRequest.collectAsStateWithLifecycle()
 
     val frame by viewModel.detections.collectAsStateWithLifecycle()
+    val safety by viewModel.safety.collectAsStateWithLifecycle()
 
     val appContext = LocalContext.current.applicationContext
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -34,10 +39,17 @@ fun CameraScreen(viewModel: CameraViewModel = viewModel()) {
         viewModel.bindCamera(appContext, lifecycleOwner, rotation)
     }
 
+
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        surfaceRequest?.let { request ->
-            CameraXViewfinder(surfaceRequest = request, modifier = Modifier.fillMaxSize())
+        surfaceRequest?.let {
+            CameraXViewfinder(
+                surfaceRequest = it,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,     // must match FillCenterMapper
+                alignment = Alignment.Center
+            )
         }
-        DebugInfo(frame, Modifier.align(Alignment.TopStart).safeDrawingPadding().padding(16.dp))
+        DetectionOverlay(safety, Modifier.fillMaxSize())
+        DebugInfo(safety.frame, Modifier.align(Alignment.TopStart).safeDrawingPadding().padding(16.dp))
     }
 }
