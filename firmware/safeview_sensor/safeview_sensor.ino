@@ -1,5 +1,5 @@
 /*
- * SafeView-Sensor firmware 1.0.0
+ * SafeView-Sensor firmware 1.0.1
  * Arduino UNO R4 WiFi + Modulino Thermo, Distance, Movement, Buzzer (Qwiic).
  * BLE GATT server — contract: docs/ble-contract.md (keep in sync with the Android app).
  */
@@ -15,11 +15,13 @@
 #define BUZZER_UUID   "5afe0006-8f2a-4c3e-9b1d-6a2e0c7d1f10"
 #define FW_UUID       "5afe0007-8f2a-4c3e-9b1d-6a2e0c7d1f10"
 
-const char*    FW_VERSION      = "1.0.0";
+const char*    FW_VERSION      = "1.0.1";
+const bool     DEBUG_LOG       = true;  // true = print values to Serial Monitor every 2 s
 const uint16_t NO_TARGET       = 0xFFFF;
 const uint16_t MAX_RANGE_MM    = 1300;   // VL53L4CD practical range
 const uint16_t DIST_DELTA_MM   = 20;     // notify only on real change...
 const uint32_t DIST_MAX_GAP_MS = 1000;   // ...or at least once a second
+const uint32_t DIST_MIN_GAP_MS = 200;    // ...but max 5 notifications per second (UNO R4 BLE bridge is slow)
 const uint32_t ALARM_HOLD_MS   = 2000;   // alarm self-stops unless refreshed (fail-safe)
 const uint32_t MOTION_HOLD_MS  = 1500;   // stay "moving" briefly after the last movement
 const float    MOTION_THRESH_G = 0.04f;  // deviation from 1 g that counts as movement
@@ -47,6 +49,8 @@ ModulinoMovement movement;
 ModulinoBuzzer   buzzer;
 
 // ---------- state ----------
+int16_t  lastSentTemp = INT16_MIN;
+uint16_t lastSentHum  = 0xFFFF;
 uint32_t lastClimateMs = 0, lastDistReadMs = 0, lastDistSentMs = 0, lastMotionReadMs = 0;
 uint16_t lastSentDist = NO_TARGET;
 float    motionEma = 0;
@@ -83,12 +87,21 @@ void onBuzzerWritten(BLEDevice, BLECharacteristic) {
 void readClimate() {
   int16_t  t = (int16_t)  lroundf(thermo.getTemperature() * 100.0f);
   uint16_t h = (uint16_t) lroundf(thermo.getHumidity()    * 100.0f);
-  tempChar.writeValue(t);          // writeValue -> notification if the phone subscribed
-  humChar.writeValue(h);
+  // Only send when the value changed: less radio traffic = more stable link
+  if (t != lastSentTemp) { tempChar.writeValue(t); lastSentTemp = t; }
+  if (h != lastSentHum)  { humChar.writeValue(h);  lastSentHum  = h; }
+
+  if (DEBUG_LOG) {
+    Serial.print("T="); Serial.print(t / 100.0);
+    Serial.print(" H="); Serial.print(h / 100.0);
+    Serial.print(" D="); Serial.print(lastSentDist == NO_TARGET ? -1 : (int) lastSentDist);
+    Serial.print(" M="); Serial.println(motionState);
+  }
 }
 
 void readDistance(uint32_t now) {
   if (!distance.available()) return;
+  if (now - lastDistSentMs < DIST_MIN_GAP_MS) return;   // rate limit
   int mm = (int) distance.get();
   uint16_t value = (mm <= 0 || mm > MAX_RANGE_MM) ? NO_TARGET : (uint16_t) mm;
 
@@ -177,9 +190,10 @@ void loop() {
   BLE.poll();                      // runs BLE events (connect, writes) — keep loop non-blocking
   uint32_t now = millis();
 
-  if (now - lastClimateMs    >= 2000) { lastClimateMs    = now; readClimate(); }
-  if (now - lastDistReadMs   >= 100)  { lastDistReadMs   = now; readDistance(now); }
-  if (now - lastMotionReadMs >= 50)   { lastMotionReadMs = now; readMotion(now); }
+  // Sensor reads take time on the I2C bus: poll BLE between them so the link never starves
+  if (now - lastClimateMs    >= 2000) { lastClimateMs    = now; readClimate();     BLE.poll(); }
+  if (now - lastDistReadMs   >= 200)  { lastDistReadMs   = now; readDistance(now); BLE.poll(); }
+  if (now - lastMotionReadMs >= 100)  { lastMotionReadMs = now; readMotion(now);   BLE.poll(); }
   runBuzzer(now);
 
   digitalWrite(LED_BUILTIN, BLE.connected() ? HIGH : LOW);   // LED on = phone connected
