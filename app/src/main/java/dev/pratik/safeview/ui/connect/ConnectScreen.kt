@@ -20,12 +20,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.pratik.safeview.ble.ScannedDevice
+import dev.pratik.safeview.ble.SensorReadings
 import dev.pratik.safeview.ui.theme.SafeViewColors
 
 @SuppressLint("MissingPermission")
@@ -47,6 +49,7 @@ fun ConnectScreen(onBack: () -> Unit, vm: ConnectViewModel = hiltViewModel()) {
     val scanning by vm.scanning.collectAsStateWithLifecycle()
     val error by vm.error.collectAsStateWithLifecycle()
     val state by vm.state.collectAsStateWithLifecycle()
+    val readings by vm.readings.collectAsStateWithLifecycle()
 
     LaunchedEffect(bluetoothOn) { if (bluetoothOn) vm.startScan() }
 
@@ -68,7 +71,13 @@ fun ConnectScreen(onBack: () -> Unit, vm: ConnectViewModel = hiltViewModel()) {
 
             // Connected → show what we found
             state is ConnectState.Connected -> {
-                ConnectedPanel(state as ConnectState.Connected, onDisconnect = vm::disconnect, modifier = Modifier.weight(1f))
+                ConnectedPanel(
+                    state = state as ConnectState.Connected,
+                    readings = readings,
+                    onBeep = vm::beep,
+                    onDisconnect = vm::disconnect,
+                    modifier = Modifier.weight(1f)
+                )
             }
 
             // Not connected → scan list
@@ -131,21 +140,50 @@ private fun DeviceRow(device: ScannedDevice, connecting: Boolean, onConnect: () 
 }
 
 @Composable
-private fun ConnectedPanel(state: ConnectState.Connected, onDisconnect: () -> Unit, modifier: Modifier) {
+private fun ConnectedPanel(
+    state: ConnectState.Connected,
+    readings: SensorReadings,
+    onBeep: () -> Unit,
+    onDisconnect: () -> Unit,
+    modifier: Modifier
+) {
     Column(
         modifier.fillMaxWidth().background(SafeViewColors.Panel, RoundedCornerShape(16.dp)).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(Modifier.size(12.dp).background(SafeViewColors.Green, RoundedCornerShape(50)))
-            Text("Connected to ${state.name}", color = SafeViewColors.Text, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Text(
+                "Connected to ${state.name}",
+                color = SafeViewColors.Text, fontSize = 22.sp, fontWeight = FontWeight.Bold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)                 // title takes the remaining space, not more
+            )
+            Text("fw ${readings.firmware ?: "…"}", color = SafeViewColors.TextMuted, fontSize = 14.sp, softWrap = false)
         }
-        Text("Characteristics found (${state.characteristics.size}):", color = SafeViewColors.TextMuted, fontSize = 15.sp)
-        state.characteristics.forEach { name ->
-            Text("• $name", color = SafeViewColors.Text, fontSize = 18.sp)
+
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Reading("TEMPERATURE", readings.temperatureC?.let { "%.2f °C".format(it) }, Modifier.weight(1f))
+            Reading("HUMIDITY", readings.humidityPct?.let { "%.1f %%".format(it) }, Modifier.weight(1f))
         }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Reading("DISTANCE", readings.distanceMm?.let { "$it mm" } ?: "nothing", Modifier.weight(1f))
+            Reading("MOTION", if (readings.moving) "MOVING" else "still", Modifier.weight(1f))
+        }
+
         Spacer(Modifier.weight(1f))
-        OutlinedButton(onClick = onDisconnect, modifier = Modifier.fillMaxWidth().height(56.dp)) { Text("DISCONNECT") }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Button(onClick = onBeep, modifier = Modifier.weight(1f).height(56.dp)) { Text("BEEP", fontWeight = FontWeight.Bold) }
+            OutlinedButton(onClick = onDisconnect, modifier = Modifier.weight(1f).height(56.dp)) { Text("DISCONNECT") }
+        }
+    }
+}
+
+@Composable
+private fun Reading(label: String, value: String?, modifier: Modifier) {
+    Column(modifier.background(SafeViewColors.PanelRaised, RoundedCornerShape(12.dp)).padding(12.dp)) {
+        Text(label, color = SafeViewColors.TextMuted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        Text(value ?: "—", color = SafeViewColors.Text, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold)
     }
 }
 

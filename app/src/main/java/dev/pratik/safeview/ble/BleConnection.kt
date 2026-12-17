@@ -1,20 +1,22 @@
 package dev.pratik.safeview.ble
 
 import android.annotation.SuppressLint
-import android.bluetooth.BluetoothDevice
-import android.bluetooth.BluetoothGatt
-import android.bluetooth.BluetoothGattCallback
-import android.bluetooth.BluetoothProfile
+import android.bluetooth.*
 import android.content.Context
+import android.os.Build
 import android.util.Log
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
-import kotlin.time.Duration.Companion.milliseconds
 
 /**
  * One GATT connection to one sensor. Create a NEW instance for every connect attempt.
- * 6d: connect + discover services. 6e adds reads, writes and notifications.
+ * Android allows only ONE GATT operation in flight → every read/write goes through [runOp].
  */
 @SuppressLint("MissingPermission")
 class BleConnection(
@@ -22,54 +24,145 @@ class BleConnection(
     private val device: BluetoothDevice
 ) {
     private var gatt: BluetoothGatt? = null
-
-    /** Completed once: true = connected AND our service found. */
     private val ready = CompletableDeferred<Boolean>()
-
-    /** Completed when the link drops, with the GATT status code. */
     private val disconnected = CompletableDeferred<Int>()
+
+    // ---------- the operation queue ----------
+    private val opLock = Mutex()                                   // one operation at a time
+    @Volatile private var pending: CompletableDeferred<ByteArray?>? = null   // the op waiting for its callback
+
+    // ---------- notifications ----------
+    private val _notifications = MutableSharedFlow<Pair<UUID, ByteArray>>(extraBufferCapacity = 64)
+    val notifications: SharedFlow<Pair<UUID, ByteArray>> = _notifications.asSharedFlow()
 
     private val callback = object : BluetoothGattCallback() {
 
         override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
             Log.d(TAG, "connection state=$newState status=$status")
             if (status == BluetoothGatt.GATT_SUCCESS && newState == BluetoothProfile.STATE_CONNECTED) {
-                g.discoverServices()                       // step 2: ask what the device offers
+                g.discoverServices()
             } else {
-                ready.complete(false)                      // no-op if already completed
+                ready.complete(false)
+                pending?.complete(null)            // unblock any op that was waiting
                 disconnected.complete(status)
             }
         }
 
         override fun onServicesDiscovered(g: BluetoothGatt, status: Int) {
-            val ourService = g.getService(SafeViewGatt.SERVICE)
-            Log.d(TAG, "services discovered status=$status, SafeView service found=${ourService != null}")
-            ready.complete(status == BluetoothGatt.GATT_SUCCESS && ourService != null)
+            ready.complete(status == BluetoothGatt.GATT_SUCCESS && g.getService(SafeViewGatt.SERVICE) != null)
+        }
+
+        // --- notifications: Android 13+ (value is passed in) ---
+        override fun onCharacteristicChanged(g: BluetoothGatt, c: BluetoothGattCharacteristic, value: ByteArray) {
+            _notifications.tryEmit(c.uuid to value)
+        }
+
+        // --- notifications: Android 12 and lower (value read from the characteristic) ---
+        @Deprecated("Deprecated in API 33")
+        @Suppress("DEPRECATION")
+        override fun onCharacteristicChanged(g: BluetoothGatt, c: BluetoothGattCharacteristic) {
+            if (Build.VERSION.SDK_INT < 33) c.value?.let { _notifications.tryEmit(c.uuid to it.copyOf()) }
+        }
+
+        // --- read finished: Android 13+ ---
+        override fun onCharacteristicRead(g: BluetoothGatt, c: BluetoothGattCharacteristic, value: ByteArray, status: Int) {
+            pending?.complete(if (status == BluetoothGatt.GATT_SUCCESS) value else null)
+        }
+
+        // --- read finished: Android 12 and lower ---
+        @Deprecated("Deprecated in API 33")
+        @Suppress("DEPRECATION")
+        override fun onCharacteristicRead(g: BluetoothGatt, c: BluetoothGattCharacteristic, status: Int) {
+            if (Build.VERSION.SDK_INT < 33) pending?.complete(if (status == BluetoothGatt.GATT_SUCCESS) c.value else null)
+        }
+
+        // --- write finished ---
+        override fun onCharacteristicWrite(g: BluetoothGatt, c: BluetoothGattCharacteristic, status: Int) {
+            pending?.complete(if (status == BluetoothGatt.GATT_SUCCESS) ByteArray(0) else null)
+        }
+
+        // --- descriptor (CCCD) write finished = subscribe done ---
+        override fun onDescriptorWrite(g: BluetoothGatt, d: BluetoothGattDescriptor, status: Int) {
+            pending?.complete(if (status == BluetoothGatt.GATT_SUCCESS) ByteArray(0) else null)
         }
     }
 
-    /** Connects and discovers services. Returns true when ready to use. */
+    // ---------- public API ----------
+
     suspend fun connect(timeoutMs: Long = 15_000): Boolean {
-        // autoConnect = false → connect now (fast). TRANSPORT_LE → force Bluetooth Low Energy.
         gatt = device.connectGatt(context, false, callback, BluetoothDevice.TRANSPORT_LE)
-        return withTimeoutOrNull(timeoutMs.milliseconds) { ready.await() } ?: false
+        return withTimeoutOrNull(timeoutMs) { ready.await() } ?: false
     }
 
-    /** UUIDs of all characteristics in our service (for display/debug). */
     fun characteristicUuids(): List<UUID> =
         gatt?.getService(SafeViewGatt.SERVICE)?.characteristics?.map { it.uuid }.orEmpty()
 
-    /** Suspends until the link drops. Returns the status code (8 = timeout, 19 = device closed, …). */
     suspend fun awaitDisconnect(): Int = disconnected.await()
 
-    /** ALWAYS call when done — an unclosed GATT leaks a client slot (→ status 133 later). */
+    /** Subscribe: local flag + write 01 00 to the CCCD (0x2902) so the device starts sending. */
+    suspend fun enableNotifications(uuid: UUID): Boolean = runOp { g ->
+        val c = g.characteristic(uuid) ?: return@runOp false
+        val cccd = c.getDescriptor(SafeViewGatt.CCCD) ?: return@runOp false
+        g.setCharacteristicNotification(c, true) &&                                // 1. phone side
+                g.writeDescriptorCompat(cccd, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE)  // 2. device side
+    } != null
+
+    /** Read a characteristic once. null = failed. */
+    suspend fun read(uuid: UUID): ByteArray? = runOp { g ->
+        g.characteristic(uuid)?.let { g.readCharacteristic(it) } ?: false
+    }
+
+    /** Write a characteristic. withResponse = wait for the device to confirm. */
+    suspend fun write(uuid: UUID, value: ByteArray, withResponse: Boolean = true): Boolean =
+        runOp(timeoutMs = 2_000) { g ->
+            val type = if (withResponse) BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+            else BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
+            g.characteristic(uuid)?.let { g.writeCharacteristicCompat(it, value, type) } ?: false
+        } != null
+
     fun close() {
         gatt?.disconnect()
         gatt?.close()
         gatt = null
         ready.complete(false)
+        pending?.complete(null)
         disconnected.complete(-1)
     }
+
+    // ---------- the queue ----------
+
+    /**
+     * Runs ONE GATT operation and waits for its callback.
+     * [start] begins the operation and returns false if Android refused to start it.
+     * Returns the callback's result, or null on refusal / failure / timeout.
+     */
+    private suspend fun runOp(timeoutMs: Long = 5_000, start: (BluetoothGatt) -> Boolean): ByteArray? =
+        opLock.withLock {                                  // ← the queue: others wait here
+            val g = gatt ?: return null
+            val result = CompletableDeferred<ByteArray?>()
+            pending = result
+            if (!start(g)) {                               // Android said "busy" / invalid
+                pending = null
+                return null
+            }
+            withTimeoutOrNull(timeoutMs) { result.await() }   // wait for the matching callback
+                .also { pending = null }
+        }
+
+    // ---------- helpers ----------
+
+    private fun BluetoothGatt.characteristic(uuid: UUID): BluetoothGattCharacteristic? =
+        getService(SafeViewGatt.SERVICE)?.getCharacteristic(uuid)
+
+    @Suppress("DEPRECATION")
+    private fun BluetoothGatt.writeDescriptorCompat(d: BluetoothGattDescriptor, value: ByteArray): Boolean =
+        if (Build.VERSION.SDK_INT >= 33) writeDescriptor(d, value) == BluetoothStatusCodes.SUCCESS
+        else { d.value = value; writeDescriptor(d) }
+
+    @Suppress("DEPRECATION")
+    private fun BluetoothGatt.writeCharacteristicCompat(c: BluetoothGattCharacteristic, value: ByteArray, type: Int): Boolean =
+        if (Build.VERSION.SDK_INT >= 33) writeCharacteristic(c, value, type) == BluetoothStatusCodes.SUCCESS
+        else { c.writeType = type; c.value = value; writeCharacteristic(c) }
 
     private companion object { const val TAG = "BleConnection" }
 }
