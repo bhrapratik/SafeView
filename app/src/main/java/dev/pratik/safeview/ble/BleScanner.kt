@@ -11,12 +11,16 @@ import android.os.ParcelUuid
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import javax.inject.Inject
+import javax.inject.Singleton
 
 /** Finds SafeView sensors. Permissions are checked by BlePermissionGate before this runs. */
 @SuppressLint("MissingPermission")
-class BleScanner(context: Context) {
-    private val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter
-
+@Singleton                                            // one scanner for the whole app
+class BleScanner @Inject constructor(                 // Hilt knows how to build it
+    bluetoothManager: BluetoothManager                // ← provided by BleModule
+) {
+    private val adapter = bluetoothManager.adapter
     /**
      * Emits the list of sensors found so far, strongest signal first.
      * Scanning runs while the Flow is collected and stops when the collector cancels.

@@ -1,0 +1,20 @@
+package dev.pratik.safeview.di
+
+import android.bluetooth.BluetoothManager
+import android.content.Context
+import dagger.Module
+import dagger.Provides
+import dagger.hilt.InstallIn
+import dagger.hilt.android.qualifiers.ApplicationContext
+import dagger.hilt.components.SingletonComponent
+import javax.inject.Singleton
+
+@Module
+@InstallIn(SingletonComponent::class)        // these objects live as long as the app
+object BleModule {
+
+    @Provides
+    @Singleton
+    fun provideBluetoothManager(@ApplicationContext context: Context): BluetoothManager =
+        context.getSystemService(BluetoothManager::class.java)
+}

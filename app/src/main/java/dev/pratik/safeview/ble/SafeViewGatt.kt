@@ -48,6 +48,17 @@ object SafeViewGatt {
 
     /** UTF-8 text, e.g. "1.0.1". */
     fun firmware(bytes: ByteArray): String = bytes.decodeToString().trim()
+
+    /** Human-readable name for a UUID (debug/UI). */
+    fun nameOf(uuid: UUID): String = when (uuid) {
+        TEMPERATURE -> "Temperature"
+        HUMIDITY -> "Humidity"
+        DISTANCE -> "Distance"
+        MOTION -> "Motion"
+        BUZZER -> "Buzzer"
+        FIRMWARE -> "Firmware"
+        else -> uuid.toString()
+    }
 }
 
 /** Commands for the Buzzer characteristic (one byte each). */
