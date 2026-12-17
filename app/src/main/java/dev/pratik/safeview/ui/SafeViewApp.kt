@@ -7,8 +7,10 @@ import androidx.navigation.compose.rememberNavController
 import dev.pratik.safeview.ui.camera.CameraScreen
 import dev.pratik.safeview.ui.common.LockLandscape
 import dev.pratik.safeview.ui.common.PlaceholderScreen
+import dev.pratik.safeview.ui.connect.ConnectScreen
 import dev.pratik.safeview.ui.home.HomeScreen
 import dev.pratik.safeview.ui.navigation.*
+import dev.pratik.safeview.ui.permission.BlePermissionGate
 import dev.pratik.safeview.ui.permission.CameraPermissionGate
 
 @Composable
@@ -35,7 +37,9 @@ fun SafeViewApp() {
         }
 
         composable<ConnectRoute> {
-            PlaceholderScreen("Connect sensor", "Built in Step 6", onBack = { nav.popBackStack() })
+            BlePermissionGate(onBack = {nav.popBackStack()}) {
+                ConnectScreen(onBack = { nav.popBackStack() })
+            }
         }
     }
 }
