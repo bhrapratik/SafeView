@@ -27,6 +27,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.pratik.safeview.ble.ScannedDevice
+import dev.pratik.safeview.ble.SensorConnection
 import dev.pratik.safeview.ble.SensorReadings
 import dev.pratik.safeview.ui.theme.SafeViewColors
 
@@ -48,10 +49,12 @@ fun ConnectScreen(onBack: () -> Unit, vm: ConnectViewModel = hiltViewModel()) {
     val devices by vm.devices.collectAsStateWithLifecycle()
     val scanning by vm.scanning.collectAsStateWithLifecycle()
     val error by vm.error.collectAsStateWithLifecycle()
-    val state by vm.state.collectAsStateWithLifecycle()
+    val state by vm.connection.collectAsStateWithLifecycle()
     val readings by vm.readings.collectAsStateWithLifecycle()
 
-    LaunchedEffect(bluetoothOn) { if (bluetoothOn) vm.startScan() }
+    LaunchedEffect(bluetoothOn) {
+        if (bluetoothOn && vm.connection.value !is SensorConnection.Connected) vm.startScan()
+    }
 
     Column(
         Modifier.fillMaxSize().background(SafeViewColors.Background).safeDrawingPadding().padding(20.dp),
@@ -70,11 +73,12 @@ fun ConnectScreen(onBack: () -> Unit, vm: ConnectViewModel = hiltViewModel()) {
             }
 
             // Connected → show what we found
-            state is ConnectState.Connected -> {
+            state is SensorConnection.Connected -> {
                 ConnectedPanel(
-                    state = state as ConnectState.Connected,
+                    state = state as SensorConnection.Connected,
                     readings = readings,
                     onBeep = vm::beep,
+                    onTestAlarm = vm::testAlarm,
                     onDisconnect = vm::disconnect,
                     modifier = Modifier.weight(1f)
                 )
@@ -82,14 +86,14 @@ fun ConnectScreen(onBack: () -> Unit, vm: ConnectViewModel = hiltViewModel()) {
 
             // Not connected → scan list
             else -> {
-                StatusLine(state, scanning, devices.size)
+                StatusLine(state, scanning, devices.size, onCancel = vm::disconnect)
                 error?.let { Text(it, color = SafeViewColors.Red, fontSize = 15.sp) }
 
                 LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(devices, key = { it.address }) { device ->
                         DeviceRow(
                             device = device,
-                            connecting = state is ConnectState.Connecting,
+                            connecting = state is SensorConnection.Connecting,
                             onConnect = { vm.connect(device) }
                         )
                     }
@@ -97,7 +101,7 @@ fun ConnectScreen(onBack: () -> Unit, vm: ConnectViewModel = hiltViewModel()) {
 
                 Button(
                     onClick = vm::startScan,
-                    enabled = !scanning && state !is ConnectState.Connecting,
+                    enabled = !scanning && state !is SensorConnection.Connecting,
                     modifier = Modifier.fillMaxWidth().height(64.dp)
                 ) { Text(if (scanning) "SCANNING…" else "SCAN AGAIN", fontSize = 20.sp) }
             }
@@ -108,17 +112,26 @@ fun ConnectScreen(onBack: () -> Unit, vm: ConnectViewModel = hiltViewModel()) {
 }
 
 @Composable
-private fun StatusLine(state: ConnectState, scanning: Boolean, found: Int) {
-    val (text, color) = when (state) {
-        is ConnectState.Connecting -> "Connecting to ${state.name}…" to SafeViewColors.Blue
-        is ConnectState.Failed -> state.message to SafeViewColors.Red
-        else -> when {
-            scanning -> "Scanning… $found found" to SafeViewColors.TextMuted
-            found == 0 -> "No sensor found. Is it powered on and not connected to another phone?" to SafeViewColors.TextMuted
-            else -> "$found found — tap CONNECT" to SafeViewColors.TextMuted
+private fun StatusLine(state: SensorConnection, scanning: Boolean, found: Int, onCancel: () -> Unit) {
+    when (state) {
+        is SensorConnection.Connecting -> Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                if (state.attempt == 0) "Connecting to ${state.name}…"
+                else "Connection lost — retrying (try ${state.attempt}, next in ${state.retryInMs / 1000} s)…",
+                color = if (state.attempt == 0) SafeViewColors.Blue else SafeViewColors.Yellow,
+                fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f)
+            )
+            OutlinedButton(onClick = onCancel, modifier = Modifier.height(48.dp)) { Text("CANCEL") }
         }
+        else -> Text(
+            when {
+                scanning -> "Scanning… $found found"
+                found == 0 -> "No sensor found. Is it powered on and not connected to another phone?"
+                else -> "$found found — tap CONNECT"
+            },
+            color = SafeViewColors.TextMuted, fontSize = 16.sp, fontWeight = FontWeight.Bold
+        )
     }
-    Text(text, color = color, fontSize = 16.sp, fontWeight = FontWeight.Bold)
 }
 
 @Composable
@@ -141,10 +154,11 @@ private fun DeviceRow(device: ScannedDevice, connecting: Boolean, onConnect: () 
 
 @Composable
 private fun ConnectedPanel(
-    state: ConnectState.Connected,
+    state: SensorConnection.Connected,
     readings: SensorReadings,
     onBeep: () -> Unit,
     onDisconnect: () -> Unit,
+    onTestAlarm : ()-> Unit,
     modifier: Modifier
 ) {
     Column(

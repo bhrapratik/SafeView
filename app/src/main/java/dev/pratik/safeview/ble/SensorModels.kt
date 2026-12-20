@@ -15,3 +15,12 @@ data class SensorReadings(
     val moving: Boolean = false,
     val firmware: String? = null
 )
+
+
+/** App-wide sensor connection state (owned by SensorRepository). */
+sealed interface SensorConnection {
+    data object Idle : SensorConnection
+    /** attempt 0 = first try; > 0 = reconnecting after a drop (retryInMs = waiting before next try). */
+    data class Connecting(val name: String, val attempt: Int, val retryInMs: Long = 0) : SensorConnection
+    data class Connected(val name: String, val characteristics: List<String>) : SensorConnection
+}
