@@ -1,7 +1,14 @@
 package dev.pratik.safeview.ui
 
+import android.content.res.Configuration
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.NavHost
@@ -38,7 +45,12 @@ fun SafeViewApp() {
 
         composable<MachineRoute> {
             LockLandscape()
-            CameraPermissionGate { CameraScreen() }
+            val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+            if (isLandscape) {
+                CameraPermissionGate { CameraScreen() }
+            } else {
+                Box(Modifier.fillMaxSize().background(Color.Black))   // brief black screen while rotating
+            }
         }
 
         composable<RoomRoute> {

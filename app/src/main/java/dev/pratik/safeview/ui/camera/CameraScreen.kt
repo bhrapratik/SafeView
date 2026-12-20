@@ -5,8 +5,12 @@ import androidx.camera.compose.CameraXViewfinder
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -16,11 +20,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.pratik.safeview.ui.overlay.DetectionOverlay
+import dev.pratik.safeview.ui.theme.SafeViewColors
 
 /**
  * Machine mode: live camera + TFLite boxes + fused safety zone (camera + ToF + motion).
@@ -30,6 +37,8 @@ import dev.pratik.safeview.ui.overlay.DetectionOverlay
 fun CameraScreen(viewModel: CameraViewModel = hiltViewModel()) {
     val surfaceRequest by viewModel.surfaceRequest.collectAsStateWithLifecycle()
     val safety by viewModel.safety.collectAsStateWithLifecycle()
+
+    val muted by viewModel.muted.collectAsStateWithLifecycle()
 
     // Application context + lifecycle owner are only USED here, never stored → no leaks
     val appContext = LocalContext.current.applicationContext
@@ -76,5 +85,24 @@ fun CameraScreen(viewModel: CameraViewModel = hiltViewModel()) {
                 .safeDrawingPadding()
                 .padding(16.dp)
         )
+
+        // 5. Bottom-right: glove-sized MUTE
+        Button(
+            onClick = viewModel::mute30s,
+            enabled = !muted,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = SafeViewColors.PanelRaised,
+                contentColor = SafeViewColors.Text,
+                disabledContainerColor = SafeViewColors.Panel,
+                disabledContentColor = SafeViewColors.TextMuted
+            ),
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .safeDrawingPadding()
+                .padding(16.dp)
+                .height(64.dp)
+        ) {
+            Text(if (muted) "MUTED 30 s" else "MUTE 30 s", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        }
     }
 }

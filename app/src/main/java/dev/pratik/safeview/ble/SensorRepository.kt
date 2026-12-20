@@ -135,6 +135,9 @@ class SensorRepository @Inject constructor(
         _readings.update { it.copy(distanceMm = null, moving = false) }
     }
 
+    suspend fun chirp(): Boolean =
+        active?.write(SafeViewGatt.BUZZER, BuzzerCommand.CHIRP.toBytes(), withResponse = false) ?: false
+
     private companion object { const val TAG = "SensorRepository" }
 }
 
