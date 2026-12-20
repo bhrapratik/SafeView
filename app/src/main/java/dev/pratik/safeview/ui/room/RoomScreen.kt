@@ -30,13 +30,25 @@ import java.util.Locale
 @Composable
 fun RoomScreen(onBack: () -> Unit, onConnect: () -> Unit, viewModel: RoomViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    RoomContent(state, onBack, onConnect)
+    RoomContent(
+        state, onBack, onConnect,
+        onEnabled = viewModel::setEnabled,
+        onTemp = viewModel::changeMaxTemp,
+        onHumidity = viewModel::changeMaxHumidity,
+        onTestChirp = viewModel::testChirp
+    )
 }
 
-// ---------- content: stateless ----------
-
 @Composable
-fun RoomContent(state: RoomUiState, onBack: () -> Unit, onConnect: () -> Unit) {
+fun RoomContent(
+    state: RoomUiState,
+    onBack: () -> Unit,
+    onConnect: () -> Unit,
+    onEnabled: (Boolean) -> Unit = {},
+    onTemp: (Float) -> Unit = {},
+    onHumidity: (Float) -> Unit = {},
+    onTestChirp: () -> Unit = {}
+) {
     Column(
         Modifier
             .fillMaxSize()
@@ -70,6 +82,10 @@ fun RoomContent(state: RoomUiState, onBack: () -> Unit, onConnect: () -> Unit) {
                     }
                 }
             }
+            BreachBanner(state.breaches, state.temperatureC, state.humidityPct, state.limits)   // NEW, top priority
+            ComfortBanner(state.comfort)
+            HistoryCard(state.history)
+            LimitsCard(state.limits, onEnabled, onTemp, onHumidity, onTestChirp)
             ComfortBanner(state.comfort)
             HistoryCard(state.history)
         }

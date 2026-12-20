@@ -106,7 +106,10 @@ class SensorRepository @Inject constructor(
      * Alarm heartbeat: while ON, re-send ALARM every second.
      * The firmware stops by itself 2 s after the last ALARM → if the app dies, the buzzer stops.
      */
+
+    @Volatile private var alarmOn = false
     fun setAlarm(on: Boolean) {
+        alarmOn = on
         if (on) {
             if (alarmJob?.isActive == true) return                 // already running
             alarmJob = scope.launch {
@@ -145,8 +148,10 @@ class SensorRepository @Inject constructor(
         _readings.update { it.copy(distanceMm = null, moving = false, rssi = null) }
     }
 
-    suspend fun chirp(): Boolean =
-        active?.write(SafeViewGatt.BUZZER, BuzzerCommand.CHIRP.toBytes(), withResponse = false) ?: false
+    suspend fun chirp() {
+        if (alarmOn) return
+         active?.write(SafeViewGatt.BUZZER, BuzzerCommand.CHIRP.toBytes(), withResponse = false) ?: false
+    }
 
     private companion object { const val TAG = "SensorRepository" }
 }
