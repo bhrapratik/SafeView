@@ -23,6 +23,7 @@ import dev.pratik.safeview.ui.home.HomeViewModel
 import dev.pratik.safeview.ui.navigation.*
 import dev.pratik.safeview.ui.permission.BlePermissionGate
 import dev.pratik.safeview.ui.permission.CameraPermissionGate
+import dev.pratik.safeview.ui.room.RoomScreen
 
 @Composable
 fun SafeViewApp() {
@@ -49,10 +50,10 @@ fun SafeViewApp() {
         }
 
         composable<RoomRoute> {
-            PlaceholderScreen(
-                "Room climate",
-                "Built after the BLE steps",
-                onBack = { nav.popBackStack() })
+            RoomScreen(
+                onBack = { nav.popBackStack() },
+                onConnect = { nav.navigate(ConnectRoute) }
+            )
         }
 
         composable<ConnectRoute> {
