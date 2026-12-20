@@ -13,43 +13,68 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.media3.effect.Crop
 import dev.pratik.safeview.ui.overlay.DetectionOverlay
-import androidx.compose.ui.layout.ContentScale
 
-
+/**
+ * Machine mode: live camera + TFLite boxes + fused safety zone (camera + ToF + motion).
+ * hiltViewModel() is REQUIRED here — CameraViewModel is a @HiltViewModel.
+ */
 @Composable
-fun CameraScreen(viewModel: CameraViewModel = viewModel()) {
+fun CameraScreen(viewModel: CameraViewModel = hiltViewModel()) {
     val surfaceRequest by viewModel.surfaceRequest.collectAsStateWithLifecycle()
-
-    val frame by viewModel.detections.collectAsStateWithLifecycle()
     val safety by viewModel.safety.collectAsStateWithLifecycle()
 
+    // Application context + lifecycle owner are only USED here, never stored → no leaks
     val appContext = LocalContext.current.applicationContext
     val lifecycleOwner = LocalLifecycleOwner.current
     val rotation = LocalView.current.display?.rotation ?: Surface.ROTATION_0
 
+    // Bind the camera while this screen is shown; leaving the screen cancels → camera unbinds
     LaunchedEffect(lifecycleOwner, rotation) {
         viewModel.bindCamera(appContext, lifecycleOwner, rotation)
     }
 
-
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
-        surfaceRequest?.let {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+    ) {
+        // 1. Live camera, centre-cropped (must match FillCenterMapper)
+        surfaceRequest?.let { request ->
             CameraXViewfinder(
-                surfaceRequest = it,
+                surfaceRequest = request,
                 modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop,     // must match FillCenterMapper
+                contentScale = ContentScale.Crop,
                 alignment = Alignment.Center
             )
         }
+
+        // 2. Detection boxes + zone-coloured border
         DetectionOverlay(safety, Modifier.fillMaxSize())
-        DebugInfo(safety.frame, Modifier.align(Alignment.TopStart).safeDrawingPadding().padding(16.dp))
+
+        // 3. Top-left: objects, latency, image size
+        DebugInfo(
+            frame = safety.frame,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .safeDrawingPadding()
+                .padding(16.dp)
+        )
+
+        // 4. Top-right: sensor status, ToF distance, MOVING/PARKED, what triggered the zone
+        SensorStrip(
+            state = safety,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .safeDrawingPadding()
+                .padding(16.dp)
+        )
     }
 }
