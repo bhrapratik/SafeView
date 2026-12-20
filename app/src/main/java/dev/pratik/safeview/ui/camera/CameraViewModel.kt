@@ -109,7 +109,7 @@ class CameraViewModel @Inject constructor(
                 sensorOnline = sensor.online,
                 distanceMm = readings.distanceMm,
                 machineMoving = fused.machineMoving,
-                temperatureC = readings.temperatureC
+                temperatureC = readings.temperatureC.takeIf { sensor.online }   // use your sensorOnline value
             )
         }.stateIn(viewModelScope, SharingStarted.Eagerly, SafetyState.Idle)
 

@@ -11,6 +11,9 @@ fun zoneHeadline(s: SafetyState): String = when (s.zone) {
     Zone.YELLOW -> "CAUTION"
     Zone.RED -> if (s.machineMoving) "STOP" else "DANGER"
 }
+internal fun formatDistance(mm: Int): String =
+    if (mm < 1000) "${(mm + 5) / 10} cm"
+    else String.format(Locale.getDefault(), "%.1f m", mm / 1000f)
 
 /** Detail: what and how far, e.g. "Person · 0.4 m". null when nothing to say. */
 fun zoneDetail(s: SafetyState): String? {
@@ -18,9 +21,8 @@ fun zoneDetail(s: SafetyState): String? {
     val worst = s.objects.filter { it.zone == s.zone }.maxByOrNull { it.detection.box.height }
     val what = worst?.detection?.label?.replaceFirstChar { it.titlecase(Locale.ROOT) }
         ?: if (Trigger.DISTANCE in s.triggers) "Object" else null
-    val distance = s.distanceMm
-        ?.takeIf { Trigger.DISTANCE in s.triggers }
-        ?.let { String.format(Locale.getDefault(), "%.1f m", it / 1000f) }
+
+    val distance = s.distanceMm?.takeIf { Trigger.DISTANCE in s.triggers }?.let(::formatDistance)
     return listOfNotNull(what, distance).joinToString(" · ").ifEmpty { null }
 }
 

@@ -82,12 +82,10 @@ fun RoomContent(
                     }
                 }
             }
-            BreachBanner(state.breaches, state.temperatureC, state.humidityPct, state.limits)   // NEW, top priority
+            BreachBanner(state.breaches, state.temperatureC, state.humidityPct, state.limits)
             ComfortBanner(state.comfort)
             HistoryCard(state.history)
             LimitsCard(state.limits, onEnabled, onTemp, onHumidity, onTestChirp)
-            ComfortBanner(state.comfort)
-            HistoryCard(state.history)
         }
     }
 }
