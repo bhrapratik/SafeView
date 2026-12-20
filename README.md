@@ -1,5 +1,7 @@
 # SafeView
 
+![SafeView overview](docs/safeview-poster.png)
+
 **An Android operator-assistance prototype: on-device object detection + a BLE sensor device, fused into one safety state.**
 
 SafeView is one app with two modes:
