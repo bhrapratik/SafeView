@@ -71,13 +71,7 @@ fun RoomContent(state: RoomUiState, onBack: () -> Unit, onConnect: () -> Unit) {
                 }
             }
             ComfortBanner(state.comfort)
-            Text(
-                "24 h history — coming in Step 10c",
-                color = SafeViewColors.TextMuted, fontSize = 14.sp,
-                modifier = Modifier.fillMaxWidth()
-                    .background(SafeViewColors.Panel, RoundedCornerShape(16.dp))
-                    .padding(20.dp)
-            )
+            HistoryCard(state.history)
         }
     }
 }
