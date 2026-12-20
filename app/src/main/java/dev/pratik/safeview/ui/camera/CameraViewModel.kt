@@ -108,7 +108,8 @@ class CameraViewModel @Inject constructor(
                 triggers = fused.triggers,
                 sensorOnline = sensor.online,
                 distanceMm = readings.distanceMm,
-                machineMoving = fused.machineMoving
+                machineMoving = fused.machineMoving,
+                temperatureC = readings.temperatureC
             )
         }.stateIn(viewModelScope, SharingStarted.Eagerly, SafetyState.Idle)
 

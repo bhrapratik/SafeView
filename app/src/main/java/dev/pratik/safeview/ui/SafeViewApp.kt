@@ -45,12 +45,7 @@ fun SafeViewApp() {
 
         composable<MachineRoute> {
             LockLandscape()
-            val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-            if (isLandscape) {
-                CameraPermissionGate { CameraScreen() }
-            } else {
-                Box(Modifier.fillMaxSize().background(Color.Black))   // brief black screen while rotating
-            }
+            CameraPermissionGate { CameraScreen(onBack = { nav.popBackStack() }) }
         }
 
         composable<RoomRoute> {
