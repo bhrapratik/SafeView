@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.update
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.time.Duration.Companion.milliseconds
 
 /**
  * ONE sensor connection for the whole app. Single source of truth for connection state + readings.
@@ -78,12 +79,21 @@ class SensorRepository @Inject constructor(
         val collector = launch(start = CoroutineStart.UNDISPATCHED) {
             conn.notifications.collect { (uuid, bytes) -> onNotification(uuid, bytes) }
         }
-        SafeViewGatt.NOTIFY.forEach { conn.enableNotifications(it) }          // one by one (queue)
+        SafeViewGatt.NOTIFY.forEach { conn.enableNotifications(it) }
         conn.read(SafeViewGatt.FIRMWARE)?.let { bytes ->
             _readings.update { it.copy(firmware = SafeViewGatt.firmware(bytes)) }
         }
+
+        val rssiPoller = launch {                               // NEW
+            while (isActive) {
+                conn.readRssi()?.let { r -> _readings.update { it.copy(rssi = r) } }
+                delay(2_000.milliseconds)
+            }
+        }
+
         val status = conn.awaitDisconnect()
         Log.d(TAG, "link lost, status=$status")
+        rssiPoller.cancel()
         collector.cancel()
     }
 
@@ -132,7 +142,7 @@ class SensorRepository @Inject constructor(
 
     /** Safety: never show OLD distance/motion while disconnected. Temperature can stay (slow-changing). */
     private fun clearSafetyData() {
-        _readings.update { it.copy(distanceMm = null, moving = false) }
+        _readings.update { it.copy(distanceMm = null, moving = false, rssi = null) }
     }
 
     suspend fun chirp(): Boolean =

@@ -26,6 +26,16 @@ class CameraController(analyzer: ImageAnalysis.Analyzer) {
         .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
         .build()
 
+    /** Swap the analyzer while the camera keeps running. */
+    fun setAnalyzer(analyzer: ImageAnalysis.Analyzer) {
+        imageAnalysis.setAnalyzer(analysisExecutor, analyzer)
+    }
+
+    /** Run [block] on the analysis thread, after any frame currently being analyzed. */
+    fun runOnAnalysisThread(block: () -> Unit) {
+        analysisExecutor.execute(block)
+    }
+
     private val preview = Preview.Builder()
         .setResolutionSelector(resolutionSelector)
         .build()
@@ -46,7 +56,12 @@ class CameraController(analyzer: ImageAnalysis.Analyzer) {
 
         val provider = ProcessCameraProvider.awaitInstance(appContext)
         provider.unbindAll()
-        provider.bindToLifecycle(lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA, preview, imageAnalysis)
+        provider.bindToLifecycle(
+            lifecycleOwner,
+            CameraSelector.DEFAULT_BACK_CAMERA,
+            preview,
+            imageAnalysis
+        )
         try {
             awaitCancellation()
         } finally {

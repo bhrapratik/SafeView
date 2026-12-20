@@ -39,6 +39,8 @@ fun CameraScreen(viewModel: CameraViewModel = hiltViewModel()) {
     val safety by viewModel.safety.collectAsStateWithLifecycle()
 
     val muted by viewModel.muted.collectAsStateWithLifecycle()
+    val hud by viewModel.hud.collectAsStateWithLifecycle()
+
 
     // Application context + lifecycle owner are only USED here, never stored → no leaks
     val appContext = LocalContext.current.applicationContext
@@ -69,12 +71,10 @@ fun CameraScreen(viewModel: CameraViewModel = hiltViewModel()) {
         DetectionOverlay(safety, Modifier.fillMaxSize())
 
         // 3. Top-left: objects, latency, image size
-        DebugInfo(
-            frame = safety.frame,
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .safeDrawingPadding()
-                .padding(16.dp)
+        Hud(
+            state = hud,
+            onToggleDelegate = viewModel::toggleDelegate,
+            modifier = Modifier.align(Alignment.TopStart).safeDrawingPadding().padding(16.dp)
         )
 
         // 4. Top-right: sensor status, ToF distance, MOVING/PARKED, what triggered the zone

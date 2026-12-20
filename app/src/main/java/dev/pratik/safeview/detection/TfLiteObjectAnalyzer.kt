@@ -16,33 +16,58 @@ import com.google.mediapipe.tasks.vision.objectdetector.ObjectDetector
 import com.google.mediapipe.tasks.vision.objectdetector.ObjectDetectorResult
 import java.io.Closeable
 
+/**
+ * CameraX analyzer running EfficientDet-Lite0 (TFLite) via MediaPipe.
+ * Create OFF the main thread when using GPU (delegate init compiles shaders).
+ */
 class TfLiteObjectAnalyzer(
     context: Context,
+    requestedDelegate: Delegate = Delegate.CPU,
     private val onResult: (DetectionFrame) -> Unit
 ) : ImageAnalysis.Analyzer, Closeable {
 
-    private val detector: ObjectDetector = ObjectDetector.createFromOptions(
-        context,
-        ObjectDetector.ObjectDetectorOptions.builder()
-            .setBaseOptions(
-                BaseOptions.builder()
-                    .setModelAssetPath(MODEL)
-                    .setDelegate(Delegate.CPU)            // Step 9: toggle GPU
-                    .build()
-            )
-            .setRunningMode(RunningMode.LIVE_STREAM)      // async; drops frames while busy
-            .setScoreThreshold(0.4f)
-            .setMaxResults(5)
-            .setResultListener { result, input -> onDetections(result, input) }
-            .setErrorListener { e -> Log.e(TAG, "Detection failed", e) }
-            .build()
-    )
+    /** What is ACTUALLY running (GPU may fall back to CPU). */
+    val activeDelegate: Delegate
+
+    private val detector: ObjectDetector
+
+    init {
+        var used = requestedDelegate
+        detector = try {
+            create(context, requestedDelegate)
+        } catch (e: Exception) {
+            if (requestedDelegate == Delegate.GPU) {
+                Log.w(TAG, "GPU delegate failed, falling back to CPU", e)
+                used = Delegate.CPU
+                create(context, Delegate.CPU)
+            } else throw e
+        }
+        activeDelegate = used
+        Log.d(TAG, "Detector ready on $activeDelegate")
+    }
+
+    private fun create(context: Context, delegate: Delegate): ObjectDetector =
+        ObjectDetector.createFromOptions(
+            context,
+            ObjectDetector.ObjectDetectorOptions.builder()
+                .setBaseOptions(
+                    BaseOptions.builder()
+                        .setModelAssetPath(MODEL)
+                        .setDelegate(delegate)
+                        .build()
+                )
+                .setRunningMode(RunningMode.LIVE_STREAM)
+                .setScoreThreshold(0.4f)
+                .setMaxResults(5)
+                .setResultListener { result, input -> onDetections(result, input) }
+                .setErrorListener { e -> Log.e(TAG, "Detection failed", e) }
+                .build()
+        )
 
     override fun analyze(imageProxy: ImageProxy) {
-        val frameTimeMs = SystemClock.uptimeMillis()      // must increase monotonically
+        val frameTimeMs = SystemClock.uptimeMillis()
         val rotation = imageProxy.imageInfo.rotationDegrees
-        // Copy pixels out, release the camera buffer immediately → next frame can arrive while the model runs.
-        val bitmap = imageProxy.use { it.toBitmap() }
+        val bitmap = imageProxy.use { it.toBitmap() }          // copy out, release camera buffer now
         val upright = if (rotation == 0) bitmap else bitmap.rotate(rotation)
         detector.detectAsync(BitmapImageBuilder(upright).build(), frameTimeMs)
     }

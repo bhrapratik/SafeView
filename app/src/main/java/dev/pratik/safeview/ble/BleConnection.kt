@@ -85,6 +85,11 @@ class BleConnection(
         override fun onDescriptorWrite(g: BluetoothGatt, d: BluetoothGattDescriptor, status: Int) {
             pending?.complete(if (status == BluetoothGatt.GATT_SUCCESS) ByteArray(0) else null)
         }
+
+        override fun onReadRemoteRssi(g: BluetoothGatt, rssi: Int, status: Int) {
+            // rssi fits in a signed byte (-127..20) → reuse the ByteArray queue
+            pending?.complete(if (status == BluetoothGatt.GATT_SUCCESS) byteArrayOf(rssi.toByte()) else null)
+        }
     }
 
     // ---------- public API ----------
@@ -93,6 +98,9 @@ class BleConnection(
         gatt = device.connectGatt(context, false, callback, BluetoothDevice.TRANSPORT_LE)
         return withTimeoutOrNull(timeoutMs) { ready.await() } ?: false
     }
+
+    /** Signal strength in dBm. Goes through the queue like any other GATT operation. */
+    suspend fun readRssi(): Int? = runOp { g -> g.readRemoteRssi() }?.firstOrNull()?.toInt()
 
     fun characteristicUuids(): List<UUID> =
         gatt?.getService(SafeViewGatt.SERVICE)?.characteristics?.map { it.uuid }.orEmpty()

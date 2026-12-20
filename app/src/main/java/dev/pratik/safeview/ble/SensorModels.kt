@@ -13,7 +13,8 @@ data class SensorReadings(
     val humidityPct: Float? = null,
     val distanceMm: Int? = null,
     val moving: Boolean = false,
-    val firmware: String? = null
+    val firmware: String? = null,
+    val rssi: Int? = null          // dBm, e.g. -58
 )
 
 
