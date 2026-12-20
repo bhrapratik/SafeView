@@ -19,7 +19,7 @@ It's a personal learning and portfolio project, inspired by camera-based obstacl
 |---|---|---|---|
 | <img src="docs/screenshots/room.png" width="200"> | <img src="docs/screenshots/room-limit.png" width="200"> | <img src="docs/screenshots/connect.png" width="200"> | <img src="docs/screenshots/gatt-nrf-connect.png" width="200"> |
 
-<sub>The two Machine images are UI renders built from the app's design and measured values; the camera scene is illustrative. All other images are device screenshots.</sub>
+<sub>The two Machine images are UI renders built from the app's design and measured values; the camera scene is illustrative. All other images are device screenshots or photos.</sub>
 
 ---
 
@@ -184,9 +184,11 @@ EfficientDet-Lite0 fp16, 640×480 analysis frames, `STRATEGY_KEEP_ONLY_LATEST`, 
 | Modulino Movement (IMU) | "machine moving" signal |
 | Modulino Buzzer | in-cab alarm / chirp |
 
-All modules are daisy-chained over Qwiic (I²C).
+All modules are daisy-chained over Qwiic (I²C). Each module has its own I²C address, so the chain order doesn't matter.
 
-![Hardware](docs/screenshots/hardware.png)
+| As built | Wiring |
+|---|---|
+| <img src="docs/screenshots/hardware-photo.jpg" width="320"> | <img src="docs/screenshots/hardware.png" width="520"> |
 
 ---
 
